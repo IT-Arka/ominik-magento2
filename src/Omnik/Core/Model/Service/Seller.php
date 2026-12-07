@@ -141,7 +141,7 @@ class Seller
     {
         $sellerData['omnik_id'] = $data['tenant'];
         $sellerData['active'] = $data['contractData']['status'] == 'ATIVO' ? true : false;
-        $sellerData['hub_session_id'] = $data['sellerData']['hubSessionId'];
+        $sellerData['hub_session_id'] = $data['sellerData']['hubSessionId'] ?? null;
         $sellerData['company_name'] = $data['sellerData']['companyName'];
         $sellerData['fantasy_name'] = $data['sellerData']['fantasyName'];
         $sellerData['cnae'] = $data['sellerData']['cnae'];
