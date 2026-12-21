@@ -112,21 +112,52 @@ class Data extends AbstractHelper
             $imageContent = $this->imageContentFactory->create();
 
             $imageData = explode('/', $pathImage);
-            $imageContent->setName(end($imageData));
-            $imageContent->setType(getimagesize($pathImage)['mime']);
-            $imageContent->setBase64EncodedData(base64_encode(file_get_contents($pathImage)));
+            [$fileName, $mime, $bytes] = self::normalizeImage(end($imageData), (string) file_get_contents($pathImage));
+            $imageContent->setName($fileName);
+            $imageContent->setType($mime);
+            $imageContent->setBase64EncodedData(base64_encode($bytes));
 
             $mediaGallery = $this->mediaGalleryFactory->create();
 
             $mediaGallery->setDisabled(false);
-            $mediaGallery->setFile(end($imageData));
+            $mediaGallery->setFile($fileName);
             $mediaGallery->setMediaType(self::MEDIA_TYPE_IMAGE);
             $mediaGallery->setContent($imageContent);
 
             $this->productMediaGallery->create($sku, $mediaGallery);
-        }catch (Exception $exception){
-            $this->_logger->error($exception->getMessage());
+        }catch (\Throwable $exception){
+            $this->_logger->error($exception->getMessage(), ['sku' => $sku, 'image' => $pathImage]);
         }
+    }
+
+    /**
+     * Magento's product gallery only accepts jpg/gif/png, but Omnik also serves webp:
+     * re-encode webp as JPEG (white background for transparency), pass anything else through.
+     *
+     * @param string $fileName
+     * @param string $bytes
+     * @return array{0: string, 1: string, 2: string} [file name, mime type, raw bytes]
+     */
+    public static function normalizeImage(string $fileName, string $bytes): array
+    {
+        $mime = (string) (@getimagesizefromstring($bytes)['mime'] ?? '');
+        if ($mime !== 'image/webp') {
+            return [$fileName, $mime, $bytes];
+        }
+
+        $source = @imagecreatefromstring($bytes);
+        if ($source === false) {
+            throw new \RuntimeException('Cannot decode webp image (GD built without webp support?): ' . $fileName);
+        }
+
+        $canvas = imagecreatetruecolor(imagesx($source), imagesy($source));
+        imagefill($canvas, 0, 0, imagecolorallocate($canvas, 255, 255, 255));
+        imagecopy($canvas, $source, 0, 0, 0, 0, imagesx($source), imagesy($source));
+
+        ob_start();
+        imagejpeg($canvas, null, 90);
+
+        return [preg_replace('/\.webp$/i', '', $fileName) . '.jpg', 'image/jpeg', (string) ob_get_clean()];
     }
 
     /**
